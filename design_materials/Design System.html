@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CMP-01 · Design System</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  html, body { margin:0; padding:0; background:#0e0e0e; color:#f5f5f5; font-family:'Inter', system-ui, sans-serif; -webkit-font-smoothing:antialiased; }
+  * { box-sizing: border-box; }
+  .mono { font-family:'JetBrains Mono', ui-monospace, monospace; }
+  h1 { font-weight: 600; letter-spacing:-0.02em; margin: 0; }
+  h2 { font-family:'JetBrains Mono', monospace; font-size: 11px; letter-spacing:0.3em; color:#8a8a8a; font-weight: 600; margin: 0 0 18px 0; text-transform:uppercase; }
+  .card { background:#1a1a1a; border:1px solid #2a2a2a; border-radius: 12px; padding: 28px; }
+  .grid { display:grid; gap: 18px; }
+  .row { display:flex; gap: 18px; flex-wrap:wrap; }
+  .swatch { display:flex; flex-direction:column; gap: 8px; }
+  .swatch .chip { width: 100%; height: 64px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.06); }
+  .swatch .meta { font-family:'JetBrains Mono', monospace; font-size: 11px; color:#9a9a9a; line-height: 1.5; }
+  .swatch .name { font-size: 13px; color:#f5f5f5; font-weight: 500; }
+  table { width:100%; border-collapse: collapse; }
+  th, td { text-align:left; padding: 12px 14px; border-bottom: 1px solid #2a2a2a; font-size: 13px; }
+  th { font-family:'JetBrains Mono', monospace; font-size: 11px; color:#8a8a8a; letter-spacing: 0.18em; font-weight: 600; text-transform:uppercase; }
+  td.mono { font-family:'JetBrains Mono', monospace; color:#f5f5f5; }
+  .pulse-demo { animation: pulse-border 2000ms ease-in-out infinite; }
+  @keyframes pulse-border { 0%,100% { opacity:.3; } 50% { opacity:.95; } }
+  @keyframes breath { 0%,100% { transform:scale(1); opacity:.7;} 50%{ transform:scale(1.04); opacity:1;} }
+  @keyframes shake-x {
+    0%,100%{ transform:translateX(0);} 15%{transform:translateX(-6px);} 30%{transform:translateX(5px);}
+    45%{transform:translateX(-3px);} 60%{transform:translateX(2px);} 75%{transform:translateX(-1px);}
+  }
+  .breath-demo { animation: breath 4000ms ease-in-out infinite; }
+  .demo-square { width: 80px; height: 80px; border-radius: 12px; }
+  .label-tag { font-family:'JetBrains Mono', monospace; font-size:10px; letter-spacing:0.16em; color:#8a8a8a; text-transform:uppercase; }
+</style>
+</head>
+<body>
+<div style="max-width: 1100px; margin: 0 auto; padding: 64px 40px;">
+
+  <div style="margin-bottom: 56px;">
+    <div class="mono" style="font-size:11px; letter-spacing:0.3em; color:#8a8a8a; font-weight:600; margin-bottom: 12px;">CMP-01 · DESIGN SYSTEM v0.1</div>
+    <h1 style="font-size: 36px;">AI Working Companion</h1>
+    <div style="font-size: 16px; color:#9a9a9a; margin-top: 12px; max-width: 640px; line-height: 1.5;">
+      Tokens for the on-device UI. 480×480 IPS, RGB565, LVGL 9.x. Read at ~50cm in peripheral vision.
+    </div>
+  </div>
+
+  <!-- COLOR -->
+  <div class="card" style="margin-bottom: 24px;">
+    <h2>01 · Color · spec palette</h2>
+    <div class="grid" style="grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));">
+      <div class="swatch"><div class="chip" style="background:#1a1a1a"></div><div><div class="name">ink</div><div class="meta">#1a1a1a · 深空灰<br/>bg / outline</div></div></div>
+      <div class="swatch"><div class="chip" style="background:#4a4a4a"></div><div><div class="name">shadow</div><div class="meta">#4a4a4a · 中性灰<br/>shadow</div></div></div>
+      <div class="swatch"><div class="chip" style="background:#9a9a9a"></div><div><div class="name">mid</div><div class="meta">#9a9a9a · 浅灰<br/>secondary text</div></div></div>
+      <div class="swatch"><div class="chip" style="background:#f5f5f5"></div><div><div class="name">white</div><div class="meta">#f5f5f5 · 白<br/>primary text</div></div></div>
+      <div class="swatch"><div class="chip" style="background:#f5e6c8"></div><div><div class="name">warm</div><div class="meta">#f5e6c8 · 暖白<br/>idle filament</div></div></div>
+      <div class="swatch"><div class="chip" style="background:#cc785c"></div><div><div class="name">claude</div><div class="meta">#cc785c · Claude橙<br/>character primary</div></div></div>
+      <div class="swatch"><div class="chip" style="background:#8b4d3a"></div><div><div class="name">claude-shadow</div><div class="meta">#8b4d3a · 暗橙<br/>character shadow</div></div></div>
+      <div class="swatch"><div class="chip" style="background:#4ade80"></div><div><div class="name">success</div><div class="meta">#4ade80 · 状态绿<br/>done · ✓</div></div></div>
+      <div class="swatch"><div class="chip" style="background:#f59e0b"></div><div><div class="name">attention</div><div class="meta">#f59e0b · 警告橙<br/>pending</div></div></div>
+      <div class="swatch"><div class="chip" style="background:#ef4444"></div><div><div class="name">error</div><div class="meta">#ef4444 · 错误红<br/>failed · ✗</div></div></div>
+      <div class="swatch"><div class="chip" style="background:#3b82f6"></div><div><div class="name">network</div><div class="meta">#3b82f6 · 连接蓝<br/>busy · sync</div></div></div>
+      <div class="swatch"><div class="chip" style="background:#a855f7"></div><div><div class="name">token</div><div class="meta">#a855f7 · 紫<br/>tokens · cost</div></div></div>
+      <div class="swatch"><div class="chip" style="background:#06b6d4"></div><div><div class="name">info</div><div class="meta">#06b6d4 · 青<br/>info</div></div></div>
+    </div>
+  </div>
+
+  <!-- TYPE -->
+  <div class="card" style="margin-bottom: 24px;">
+    <h2>02 · Type · 4 sizes, 1 family</h2>
+    <div style="font-size: 13px; color:#9a9a9a; margin-bottom: 18px;">Primary: <b style="color:#f5f5f5">JetBrains Mono</b> 500/600/700. Programmer-native, mono fits LVGL fixed-cell rendering, reads fine at 22px from 50cm.</div>
+    <table>
+      <thead><tr><th>token</th><th>size · weight</th><th>used for</th><th>specimen</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">display</td><td class="mono">56 / 500</td><td>idle clock</td><td style="font-family:'JetBrains Mono',monospace; font-size:32px; font-weight:500;">14:30</td></tr>
+        <tr><td class="mono">title</td><td class="mono">22 / 500</td><td>state title (refactor / build broke / pushed)</td><td style="font-family:'JetBrains Mono',monospace; font-size:22px; font-weight:500;">refactor auth.ts</td></tr>
+        <tr><td class="mono">body</td><td class="mono">14 / 500</td><td>command, error summary</td><td style="font-family:'JetBrains Mono',monospace; font-size:14px;">$ rm -rf node_modules</td></tr>
+        <tr><td class="mono">label</td><td class="mono">11 / 600 · +0.14em</td><td>state pill, meta line, NEXT/SHIPPED/FAILED</td><td style="font-family:'JetBrains Mono',monospace; font-size:11px; font-weight:600; letter-spacing:0.14em; color:#9a9a9a;">EXIT 1 · 0:58 ELAPSED</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- SPACING -->
+  <div class="card" style="margin-bottom: 24px;">
+    <h2>03 · Spacing · 4-step scale</h2>
+    <div style="font-size: 13px; color:#9a9a9a; margin-bottom: 18px;">All spacing is a multiple of 4. Outer screen padding is 32 (after 8px border zone).</div>
+    <div class="row">
+      <div style="text-align:center"><div style="height:8px; width:64px; background:#cc785c; border-radius: 4px"></div><div class="label-tag" style="margin-top:8px">XS · 4</div></div>
+      <div style="text-align:center"><div style="height:8px; width:64px; background:#cc785c; border-radius: 4px"></div><div class="label-tag" style="margin-top:8px">SM · 8</div></div>
+      <div style="text-align:center"><div style="height:16px; width:64px; background:#cc785c; border-radius: 4px"></div><div class="label-tag" style="margin-top:8px">MD · 16</div></div>
+      <div style="text-align:center"><div style="height:24px; width:64px; background:#cc785c; border-radius: 4px"></div><div class="label-tag" style="margin-top:8px">LG · 24</div></div>
+      <div style="text-align:center"><div style="height:32px; width:64px; background:#cc785c; border-radius: 4px"></div><div class="label-tag" style="margin-top:8px">XL · 32</div></div>
+    </div>
+  </div>
+
+  <!-- RADIUS -->
+  <div class="card" style="margin-bottom: 24px;">
+    <h2>04 · Radius · pixel-art friendly</h2>
+    <div style="font-size: 13px; color:#9a9a9a; margin-bottom: 18px;">Keep radii LVGL-renderable: 0, 4, 8, 28. The 28 is the screen corner. Avoid mid-range radii — pixel character has no curves so UI shouldn't either.</div>
+    <div class="row">
+      <div style="text-align:center"><div class="demo-square" style="background:#cc785c; border-radius: 0;"></div><div class="label-tag" style="margin-top:8px">0 · sharp</div><div style="font-size:10px;color:#5a5a5a;margin-top:2px;font-family:'JetBrains Mono',monospace">progress bar</div></div>
+      <div style="text-align:center"><div class="demo-square" style="background:#cc785c; border-radius: 4px;"></div><div class="label-tag" style="margin-top:8px">4 · subtle</div><div style="font-size:10px;color:#5a5a5a;margin-top:2px;font-family:'JetBrains Mono',monospace">small chips</div></div>
+      <div style="text-align:center"><div class="demo-square" style="background:#cc785c; border-radius: 8px;"></div><div class="label-tag" style="margin-top:8px">8 · default</div><div style="font-size:10px;color:#5a5a5a;margin-top:2px;font-family:'JetBrains Mono',monospace">buttons · cards</div></div>
+      <div style="text-align:center"><div class="demo-square" style="background:#cc785c; border-radius: 28px;"></div><div class="label-tag" style="margin-top:8px">28 · screen</div><div style="font-size:10px;color:#5a5a5a;margin-top:2px;font-family:'JetBrains Mono',monospace">device only</div></div>
+    </div>
+  </div>
+
+  <!-- BORDER -->
+  <div class="card" style="margin-bottom: 24px;">
+    <h2>05 · Border ring · the mood signal</h2>
+    <div style="font-size: 13px; color:#9a9a9a; margin-bottom: 18px;">Border zone is 8px wide, only appears in <b style="color:#f5f5f5">attention</b> and <b style="color:#f5f5f5">failed</b>. Color = urgency, motion = decision-required-vs-aware.</div>
+    <div class="row">
+      <div style="text-align:center;">
+        <div style="width: 140px; height:140px; border-radius:18px; border: 8px solid #f59e0b; background:#1f1408;" class="pulse-demo"></div>
+        <div class="label-tag" style="margin-top:10px">attention · pulsing 0.5Hz</div>
+      </div>
+      <div style="text-align:center;">
+        <div style="width: 140px; height:140px; border-radius:18px; border: 8px solid #ef4444; background:#1c0a0a;"></div>
+        <div class="label-tag" style="margin-top:10px">failed · steady</div>
+      </div>
+      <div style="text-align:center;">
+        <div style="width: 140px; height:140px; border-radius:18px; border: 1px solid #2a2a2a; background:#241d12;"></div>
+        <div class="label-tag" style="margin-top:10px">all other states · no ring</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MOTION -->
+  <div class="card" style="margin-bottom: 24px;">
+    <h2>06 · Motion · timing tokens</h2>
+    <div style="font-size: 13px; color:#9a9a9a; margin-bottom: 18px;">Restrained. The screen is calm. Animation conveys info — never decoration.</div>
+    <table>
+      <thead><tr><th>token</th><th>duration</th><th>easing</th><th>used for</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">instant</td><td class="mono">80ms</td><td class="mono">linear</td><td>state-pill press feedback</td></tr>
+        <tr><td class="mono">fast</td><td class="mono">150ms</td><td class="mono">ease-out</td><td>button hover · progress increments</td></tr>
+        <tr><td class="mono">medium</td><td class="mono">300ms</td><td class="mono">ease-in-out</td><td>screen transitions (lv_screen_load)</td></tr>
+        <tr><td class="mono">shake</td><td class="mono">320ms</td><td class="mono">cubic-bezier(.36,.07,.19,.97)</td><td>fail entry — one-shot damped</td></tr>
+        <tr><td class="mono">breath</td><td class="mono">2000ms</td><td class="mono">ease-in-out · loop</td><td>attention border pulse · idle bg</td></tr>
+        <tr><td class="mono">sleep</td><td class="mono">4000ms</td><td class="mono">ease-in-out · loop</td><td>sleep character breathing</td></tr>
+        <tr><td class="mono">typing</td><td class="mono">220ms</td><td class="mono">ease-in-out · 2-frame loop</td><td>busy character arms</td></tr>
+        <tr><td class="mono">idle-cycle</td><td class="mono">1800ms</td><td class="mono">step</td><td>swap idle pose variants</td></tr>
+      </tbody>
+    </table>
+    <div class="row" style="margin-top: 20px;">
+      <div style="text-align:center;">
+        <div class="breath-demo demo-square" style="background:#f5e6c8; border-radius: 8px;"></div>
+        <div class="label-tag" style="margin-top:10px">breath · 2000ms</div>
+      </div>
+      <div style="text-align:center;">
+        <div class="demo-square" style="background:#ef4444; border-radius: 8px; animation: shake-x 320ms cubic-bezier(.36,.07,.19,.97) infinite;"></div>
+        <div class="label-tag" style="margin-top:10px">shake · 320ms</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- LAYOUT -->
+  <div class="card" style="margin-bottom: 24px;">
+    <h2>07 · Layout · 480×480 grid (Direction D)</h2>
+    <div style="font-size: 13px; color:#9a9a9a; margin-bottom: 18px;">Three implicit zones. Character left, info right. Outer 32px padding, 8px border zone reserved.</div>
+    <div style="display:flex; gap: 28px; align-items:flex-start; flex-wrap:wrap;">
+      <div style="position:relative; width:280px; height:280px; background:#0a0a0a; border-radius: 16px; padding: 5px;">
+        <div style="position:relative; width:100%; height:100%; border-radius:12px; overflow:hidden;">
+          <!-- border zone -->
+          <div style="position:absolute; inset:0; border: 5px dashed rgba(245,158,11,0.4); border-radius: 12px;"></div>
+          <!-- character zone -->
+          <div style="position:absolute; left:6%; top:18%; width:42%; height:64%; border:1px dashed rgba(204,120,92,0.6); background:rgba(204,120,92,0.08); border-radius: 6px; display:flex; align-items:center; justify-content:center; font-size:9px; color:#cc785c; font-family:'JetBrains Mono', monospace;">CHARACTER</div>
+          <!-- info zone -->
+          <div style="position:absolute; right:6%; top:18%; width:42%; height:64%; border:1px dashed rgba(154,154,154,0.5); background:rgba(154,154,154,0.06); border-radius: 6px; display:flex; align-items:center; justify-content:center; font-size:9px; color:#9a9a9a; font-family:'JetBrains Mono', monospace;">INFO COLUMN</div>
+          <!-- top tags -->
+          <div style="position:absolute; left:14px; top:12px; font-size:9px; color:#cc785c; font-family:'JetBrains Mono', monospace; letter-spacing:0.1em;">● STATE</div>
+          <div style="position:absolute; right:14px; top:12px; font-size:9px; color:#9a9a9a; font-family:'JetBrains Mono', monospace; letter-spacing:0.1em;">14:30</div>
+        </div>
+      </div>
+      <div style="font-family:'JetBrains Mono', monospace; font-size: 12px; color:#cccccc; line-height: 1.8; padding-top: 8px;">
+        <div style="color:#8a8a8a; letter-spacing:0.16em; font-size:10px; margin-bottom: 8px;">ZONES</div>
+        <div><span style="color:#f59e0b">▢</span> border ring · 8px (active states)</div>
+        <div><span style="color:#cc785c">▢</span> character · 220×340 left, padded</div>
+        <div><span style="color:#9a9a9a">▢</span> info column · 220 right, 32px gutter</div>
+        <div style="margin-top: 14px; color:#8a8a8a; letter-spacing:0.16em; font-size:10px;">ANCHORS</div>
+        <div>state pill · top-left, 28/32</div>
+        <div>time · top-right, 28/32</div>
+        <div>buttons · bottom row 56h (attn only)</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PRINCIPLES -->
+  <div class="card" style="margin-bottom: 24px;">
+    <h2>08 · Six execution principles</h2>
+    <div style="display:grid; grid-template-columns: repeat(2, 1fr); gap: 16px;">
+      <div><div class="mono" style="font-size:11px; color:#cc785c; letter-spacing:0.16em; margin-bottom: 4px;">01 · SERVE FUNCTION</div><div style="font-size:13px; color:#cccccc; line-height:1.5;">Animation conveys info, not decoration.</div></div>
+      <div><div class="mono" style="font-size:11px; color:#cc785c; letter-spacing:0.16em; margin-bottom: 4px;">02 · SINGLE FOCUS</div><div style="font-size:13px; color:#cccccc; line-height:1.5;">One primary animated element per screen.</div></div>
+      <div><div class="mono" style="font-size:11px; color:#cc785c; letter-spacing:0.16em; margin-bottom: 4px;">03 · RESTRAINED RHYTHM</div><div style="font-size:13px; color:#cccccc; line-height:1.5;">Breathing 1–2 Hz max. No 60fps energy.</div></div>
+      <div><div class="mono" style="font-size:11px; color:#cc785c; letter-spacing:0.16em; margin-bottom: 4px;">04 · STYLE CONSISTENCY</div><div style="font-size:13px; color:#cccccc; line-height:1.5;">Pixel character + flat geometric UI. No 3D, no realism.</div></div>
+      <div><div class="mono" style="font-size:11px; color:#cc785c; letter-spacing:0.16em; margin-bottom: 4px;">05 · READABILITY</div><div style="font-size:13px; color:#cccccc; line-height:1.5;">Key info readable from peripheral vision.</div></div>
+      <div><div class="mono" style="font-size:11px; color:#cc785c; letter-spacing:0.16em; margin-bottom: 4px;">06 · BRAND CONSISTENCY</div><div style="font-size:13px; color:#cccccc; line-height:1.5;">TE / Nothing / Playdate hardware aesthetic.</div></div>
+    </div>
+  </div>
+
+  <div style="margin-top: 32px; padding: 24px; background:#1a1a1a; border:1px solid #2a2a2a; border-radius: 12px; font-family:'JetBrains Mono', monospace; font-size: 11px; color:#5a5a5a; letter-spacing: 0.1em;">
+    // see: <a style="color:#cc785c; text-decoration:none" href="Device Prototype.html">Device Prototype</a> · <a style="color:#cc785c; text-decoration:none" href="Character Sheet.html">Character Sheet</a> · <a style="color:#cc785c; text-decoration:none" href="rationale.md">rationale.md</a>
+  </div>
+
+</div>
+</body>
+</html>

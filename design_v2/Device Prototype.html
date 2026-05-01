@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AI Working Companion — Device</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  html, body {
+    margin:0; padding:0; min-height:100vh;
+    background:#1a1a1a;
+    color:#f5f5f5;
+    font-family:'JetBrains Mono', ui-monospace, monospace;
+    -webkit-font-smoothing: antialiased;
+  }
+  * { box-sizing: border-box; }
+  #root { min-height: 100vh; }
+  /* shimmer line */
+  @keyframes breath { 0%,100% { opacity:.6; transform:scale(1); } 50% { opacity:1; transform:scale(1.02);} }
+  @keyframes pulse-border { 0%,100% { opacity:.3; } 50% { opacity:.95; } }
+  @keyframes shake-x {
+    0%,100% { transform: translateX(0); }
+    15% { transform: translateX(-6px); }
+    30% { transform: translateX(5px); }
+    45% { transform: translateX(-3px); }
+    60% { transform: translateX(2px); }
+    75% { transform: translateX(-1px); }
+  }
+  @keyframes blink {
+    0%, 92%, 100% { transform: scaleY(1); }
+    95% { transform: scaleY(0.1); }
+  }
+  @keyframes bob {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-2px); }
+  }
+  @keyframes typing-bob {
+    0%, 100% { transform: translateY(0); }
+    25% { transform: translateY(-1.5px); }
+    75% { transform: translateY(1px); }
+  }
+  @keyframes sparkle {
+    0% { opacity: 0; transform: scale(0.4); }
+    40% { opacity: 1; transform: scale(1); }
+    100% { opacity: 0; transform: scale(1.4); }
+  }
+  @keyframes jump {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-8px); }
+  }
+  @keyframes z-rise {
+    0% { opacity: 0; transform: translateY(0) translateX(0) scale(0.6); }
+    50% { opacity: 1; }
+    100% { opacity: 0; transform: translateY(-14px) translateX(6px) scale(1); }
+  }
+  @keyframes thought {
+    0%, 30% { opacity: 0; transform: scale(0.6); }
+    50%, 80% { opacity: 1; transform: scale(1); }
+    100% { opacity: 0; transform: scale(0.8); }
+  }
+  @keyframes question-pop {
+    0% { opacity: 0; transform: translateY(4px) scale(0.7); }
+    50% { transform: translateY(-2px) scale(1.1); }
+    100% { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  @keyframes excl-shake {
+    0%, 100% { transform: rotate(0deg); }
+    25% { transform: rotate(-8deg); }
+    75% { transform: rotate(8deg); }
+  }
+  @keyframes rainbow-fade {
+    0% { opacity: 1; }
+    100% { opacity: 0; }
+  }
+  @keyframes idle-cycle {
+    /* moves between idle variants — handled in JS */
+  }
+  /* Pixel art helper — every <div class="px"> is a 1-unit pixel */
+  .px-stage {
+    image-rendering: pixelated;
+    -ms-interpolation-mode: nearest-neighbor;
+  }
+</style>
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel" src="tweaks-panel.jsx"></script>
+<script type="text/babel" src="pixel-claude.jsx"></script>
+<script type="text/babel" src="device.jsx"></script>
+</body>
+</html>

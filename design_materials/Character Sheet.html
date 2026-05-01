@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Clawd — Character Sheet</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  html, body { margin:0; padding:0; background:#0e0e0e; color:#f5f5f5; font-family:'JetBrains Mono', ui-monospace, monospace; }
+  * { box-sizing:border-box; }
+  img.gif { image-rendering: pixelated; -ms-interpolation-mode: nearest-neighbor; }
+</style>
+</head>
+<body>
+<div style="max-width: 1200px; margin: 0 auto; padding: 56px 32px;">
+  <div style="margin-bottom: 40px;">
+    <div style="font-size: 11px; letter-spacing:0.3em; color:#8a8a8a; font-weight:600; margin-bottom: 8px;">CMP-01 · CHARACTER SHEET</div>
+    <div style="font-size: 32px; font-weight: 600; letter-spacing:-0.01em;">Clawd</div>
+    <div style="font-size: 14px; color:#9a9a9a; margin-top: 8px; font-family:'Inter', system-ui, sans-serif; max-width: 640px;">
+      Source: <a style="color:#cc785c" href="https://github.com/rullerzhou-afk/clawd-on-desk">rullerzhou-afk/clawd-on-desk</a>.
+      Pixel-art GIFs (302×300, transparent BG, 48-frame loops). Used directly on the device — no re-drawing needed.
+    </div>
+  </div>
+
+  <div style="display:grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; margin-bottom: 36px;">
+    ${''}
+  </div>
+
+  <script>
+    const POSES = [
+      { src:'assets/gif/clawd-sleeping.gif',         label:'sleep',          sub:'long idle · z\\'s rising', state:'sleep', bg:'#0e1530'},
+      { src:'assets/gif/clawd-idle.gif',             label:'idle',           sub:'default base loop',          state:'idle',  bg:'#241d12'},
+      { src:'assets/gif/clawd-idle-reading.gif',     label:'idle · reading', sub:'micro-action variant',       state:'idle',  bg:'#241d12'},
+      { src:'assets/gif/clawd-thinking.gif',         label:'idle · thinking',sub:'thought dot',                state:'idle',  bg:'#241d12'},
+      { src:'assets/gif/clawd-typing.gif',           label:'busy · typing',  sub:'AI working',                 state:'busy',  bg:'#0d1828'},
+      { src:'assets/gif/clawd-notification.gif',     label:'attention',      sub:'! mark · looking up',        state:'attention', bg:'#1f1408'},
+      { src:'assets/gif/clawd-error.gif',            label:'failed',         sub:'x-eyes · slumped',           state:'failed',bg:'#1c0a0a'},
+      { src:'assets/gif/clawd-happy.gif',            label:'celebrate',      sub:'shipped · sparkles',         state:'celebrate', bg:'#0d1828'},
+      { src:'assets/gif/clawd-react-double-jump.gif',label:'react · jump',   sub:'extra reaction',             state:'celebrate', bg:'#0d1828'},
+      { src:'assets/gif/clawd-react-annoyed.gif',    label:'react · annoyed',sub:'extra reaction',             state:'failed',bg:'#1c0a0a'},
+    ];
+
+    const ACCENT = {
+      sleep: '#3a4a6e', idle:'#f5e6c8', busy:'#3b82f6',
+      attention:'#f59e0b', failed:'#ef4444', celebrate:'#4ade80',
+    };
+
+    const grid = document.querySelector('div[style*="grid-template-columns"]');
+    grid.innerHTML = POSES.map(p => `
+      <div style="background:${p.bg}; border:1px solid #2a2a2a; border-radius:12px; padding:20px; display:flex; flex-direction:column; align-items:center; gap:14px;">
+        <div style="width:180px; height:180px; padding:8px; background:rgba(0,0,0,0.25); border-radius:8px;
+          background-image: linear-gradient(45deg, rgba(255,255,255,0.03) 25%, transparent 25%), linear-gradient(-45deg, rgba(255,255,255,0.03) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, rgba(255,255,255,0.03) 75%), linear-gradient(-45deg, transparent 75%, rgba(255,255,255,0.03) 75%);
+          background-size: 10px 10px; background-position: 0 0, 0 5px, 5px -5px, -5px 0; display:flex; align-items:center; justify-content:center;">
+          <img src="${p.src}" alt="${p.label}" class="gif" style="width:160px; height:160px; object-fit:contain;"/>
+        </div>
+        <div style="text-align:center;">
+          <div style="font-size:12px; font-weight:700; letter-spacing:0.16em; text-transform:uppercase; color:${ACCENT[p.state]}">${p.label}</div>
+          <div style="font-size:10px; color:#9a9a9a; margin-top:4px; letter-spacing:0.08em;">${p.sub}</div>
+        </div>
+      </div>
+    `).join('');
+  </script>
+
+  <div style="margin-top:24px; padding:24px; background:#1a1a1a; border:1px solid #2a2a2a; border-radius:12px; font-size:13px; line-height:1.6; color:#cccccc; font-family:'Inter', system-ui, sans-serif;">
+    <div style="font-family:'JetBrains Mono', monospace; font-size:11px; letter-spacing:0.2em; color:#9a9a9a; margin-bottom:10px;">NOTES</div>
+    <ul style="margin:0; padding-left:20px;">
+      <li>Silhouette is a flat-front orange block with two black bar eyes — robot, not pet. No antenna in this version.</li>
+      <li>State accessories sit floating above the body: floating <b>z</b>'s for sleep, <b>!</b> for attention &amp; failed, sparkles &amp; <b>+</b> for celebrate, keyboard prop for busy.</li>
+      <li>All GIFs share the same body footprint so transitions don't jump between states.</li>
+      <li>State→GIF mapping on the device:
+        <code style="font-family:'JetBrains Mono', monospace; font-size:12px; color:#cc785c;">
+          sleep→sleeping · idle→idle · busy→typing · attention→notification · failed→error · celebrate→happy
+        </code>
+      </li>
+    </ul>
+  </div>
+
+  <div style="margin-top:16px; padding:16px 24px; background:#1a1a1a; border:1px solid #2a2a2a; border-radius:12px; font-family:'JetBrains Mono', monospace; font-size:11px; color:#5a5a5a; letter-spacing:0.1em;">
+    // see: <a style="color:#cc785c; text-decoration:none" href="Device Prototype.html">Device Prototype</a> · <a style="color:#cc785c; text-decoration:none" href="Design System.html">Design System</a> · <a style="color:#cc785c; text-decoration:none" href="rationale.md">rationale.md</a>
+  </div>
+</div>
+</body>
+</html>

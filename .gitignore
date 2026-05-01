@@ -1,0 +1,19 @@
+# PlatformIO
+.pio/
+.pioenvs/
+.piolibdeps/
+
+# Editor
+.vscode/
+.idea/
+*.swp
+
+# macOS
+.DS_Store
+**/.DS_Store
+
+# Archives
+*.zip
+
+# Waveshare reference material — kept locally, not versioned
+ESP32-S3-Touch-LCD-4B-Demos/
