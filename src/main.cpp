@@ -13,13 +13,17 @@
 #include "TouchDrvGT911.hpp"
 #include "assets/clawd_gifs.h"
 #include "assets/fonts/jb_mono.h"
+#include "face/face_demo.h"
+#include "face/display_mode.h"
+#include "face/xq_face.h"
+#include "face/xq_arcs.h"
 
 // DIRECT_RENDER_MODE pushes the whole 460KB framebuffer every loop iteration —
 // fine for static UI but tears badly with animated GIFs. Disabled in favor of
 // LVGL partial rendering: only changed regions hit GFX.
 // #define DIRECT_RENDER_MODE
 
-static const char *FW_VERSION = "0.3.0";  // bumped: supports set_session_pips
+static const char *FW_VERSION = "0.5.0";  // adds set_face / play_arc / display_mode
 static const char *DEVICE_ID = "lelamp-display-01";
 static constexpr uint16_t LINE_BUF_MAX = 1024;
 static constexpr uint16_t TEXT_MAX_LEN = 200;
@@ -58,6 +62,8 @@ static lv_obj_t *busy_pct_label = nullptr;
 static lv_obj_t *attn_tool_label = nullptr;
 static lv_obj_t *attn_cmd_label = nullptr;
 static lv_obj_t *attn_desc_label = nullptr;  // session context line (e.g. originating prompt)
+static lv_obj_t *attn_wait_label = nullptr;  // "approve? 8s" — local elapsed counter
+static unsigned long attn_prompt_received_ms = 0;  // when current show_prompt arrived
 
 // Animation targets (Phase D)
 static lv_obj_t *attention_border = nullptr;     // border ring on attention — pulses 0.5Hz
@@ -70,7 +76,21 @@ static lv_obj_t *character_gifs[ST_COUNT] = {0}; // GIF per state — failed sha
 static constexpr int MAX_PIPS = 6;
 static lv_obj_t *pip_dots[MAX_PIPS] = {0};
 static lv_obj_t *pip_overflow_label = nullptr;
+static lv_obj_t *pip_count_label = nullptr;     // "N sessions" sub-label, hidden when N<=1
 static bool pip_any_attention_prev = false;
+
+// v0.4.0 — activity log strip + tokens label. Both live on lv_layer_top so
+// they overlay every screen, and are hidden on attention/failed/celebrate
+// where bottom space is reserved for buttons or hero visuals.
+static constexpr int VISIBLE_LOG_ROWS = 3;
+static lv_obj_t *log_labels[VISIBLE_LOG_ROWS] = {0};
+static lv_obj_t *tokens_label = nullptr;
+
+// idle-only stats panel — session breakdown derived from set_session_pips.
+// Lives on screens[ST_IDLE] so it's auto-hidden when state != idle.
+static lv_obj_t *idle_sessions_label = nullptr;   // "3 sessions"
+static lv_obj_t *idle_runwait_label  = nullptr;   // "2 running · 1 waiting"
+static lv_obj_t *idle_version_label  = nullptr;   // "v0.4.0"
 
 // celebrate-specific — 8 vertical color stripes that pulse on entry.
 // Per design_v2 device.jsx CelebrateBurst (rotation skipped — vertical reads fine).
@@ -214,11 +234,54 @@ static void send_evt_approval(const char *id, const char *decision) {
   send_json(doc);
 }
 
+static void send_evt_long_press(const char *zone, unsigned long duration_ms) {
+  JsonDocument doc;
+  doc["evt"] = "long_press";
+  doc["zone"] = zone;
+  doc["duration_ms"] = (long)duration_ms;
+  send_json(doc);
+}
+
 static void send_evt_tap(int16_t x, int16_t y) {
   JsonDocument doc;
   doc["evt"] = "tap";
   doc["x"] = x;
   doc["y"] = y;
+  send_json(doc);
+}
+
+// Debug trace — Mac side can grep evt:debug to reconstruct the device's
+// state-machine reasoning when display doesn't match expectations.
+static const char *state_name(int s) {
+  switch (s) {
+    case 0: return "boot";
+    case 1: return "sleep";
+    case 2: return "idle";
+    case 3: return "busy";
+    case 4: return "attention";
+    case 5: return "failed";
+    case 6: return "celebrate";
+    default: return "?";
+  }
+}
+
+static void send_evt_debug_trans(int from, int to, const char *reason) {
+  JsonDocument doc;
+  doc["evt"] = "debug";
+  doc["kind"] = "transition";
+  doc["from"] = state_name(from);
+  doc["to"] = state_name(to);
+  doc["reason"] = reason;
+  doc["t_ms"] = (long)millis();
+  send_json(doc);
+}
+
+static void send_evt_debug(const char *kind, const char *detail) {
+  JsonDocument doc;
+  doc["evt"] = "debug";
+  doc["kind"] = kind;
+  if (detail) doc["detail"] = detail;
+  doc["t_ms"] = (long)millis();
   send_json(doc);
 }
 
@@ -461,6 +524,16 @@ static void build_idle_screen(void) {
   lv_obj_t *meta = info_body(scr, "", 250, 220, 200, theme::TEXT_2);
   meta_labels[ST_IDLE] = meta;
 
+  // Stats panel — idle-only ambient info (sessions / running / waiting / fw).
+  // Mac-derived from set_session_pips for the counts; static for fw version.
+  // Sits between meta (y=220) and bottom strip (y=380), auto-hidden when
+  // state != idle since it's parented to this screen.
+  info_divider(scr, 250, 256, 64);
+  info_kicker(scr, "STATS", theme::TEXT_3, 250, 268);
+
+  idle_sessions_label = info_body(scr, "0 sessions", 250, 286, 200, theme::INK);
+  idle_runwait_label  = info_body(scr, "",           250, 308, 200, theme::TEXT_2);
+
   screens[ST_IDLE] = scr;
 }
 
@@ -567,6 +640,14 @@ static void build_attention_screen(void) {
   lv_obj_set_style_text_color(attn_desc_label, lv_color_hex(theme::TEXT_3), 0);
   lv_obj_set_style_text_font(attn_desc_label, &jb_mono_14, 0);
   lv_obj_set_pos(attn_desc_label, 250, 244);
+
+  // Wait counter — top-right of NEEDS YOU kicker. Counts up from show_prompt
+  // arrival. Color flips to red after 10s as a "you're keeping me waiting" cue.
+  attn_wait_label = lv_label_create(scr);
+  lv_label_set_text(attn_wait_label, "");
+  lv_obj_set_style_text_color(attn_wait_label, lv_color_hex(theme::TEXT_3), 0);
+  lv_obj_set_style_text_font(attn_wait_label, &jb_mono_11, 0);
+  lv_obj_set_pos(attn_wait_label, 410, 112);  // right-aligned to info column edge
 
   // Bottom buttons — full width below outer padding.
   lv_obj_t *btn_no = lv_button_create(scr);
@@ -752,6 +833,129 @@ static void build_pip_layer(void) {
   lv_obj_set_style_text_font(pip_overflow_label, &jb_mono_11, 0);
   lv_obj_set_style_text_color(pip_overflow_label, lv_color_hex(theme::TEXT_2), 0);
   lv_obj_add_flag(pip_overflow_label, LV_OBJ_FLAG_HIDDEN);
+
+  // "N sessions" count label below the pip row, right-aligned to same edge.
+  // Only shown when N >= 2 (single session implied by no pip).
+  pip_count_label = lv_label_create(layer);
+  lv_label_set_text(pip_count_label, "");
+  lv_obj_set_style_text_font(pip_count_label, &jb_mono_11, 0);
+  lv_obj_set_style_text_color(pip_count_label, lv_color_hex(theme::TEXT_3), 0);
+  lv_obj_add_flag(pip_count_label, LV_OBJ_FLAG_HIDDEN);
+}
+
+// Bottom strip — 3 activity log rows + tokens label at right-bottom.
+// Visible only on idle/busy/sleep (per protocol §3.8).
+static void build_bottom_strip(void) {
+  lv_obj_t *layer = lv_layer_top();
+
+  // 3 stacked log rows. entries[0] (newest) renders at row 0 (top of strip)
+  // with INK color; older rows dim. 28px row pitch gives CJK glyphs (which
+  // have larger ascender/descender than ASCII) clear vertical breathing room.
+  for (int i = 0; i < VISIBLE_LOG_ROWS; i++) {
+    lv_obj_t *l = lv_label_create(layer);
+    // LV_LABEL_LONG_DOT only works as "single-line truncate with …" when BOTH
+    // width and height are set; otherwise the label auto-grows vertically and
+    // long CJK strings wrap to multiple lines, stacking into the next row.
+    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    lv_obj_set_size(l, 320, 24);       // fixed 1-line box at 14pt
+    lv_label_set_text(l, "");
+    lv_obj_set_style_text_font(l, &jb_mono_14, 0);
+    uint32_t color = (i == 0) ? theme::INK : theme::TEXT_2;
+    lv_obj_set_style_text_color(l, lv_color_hex(color), 0);
+    lv_obj_set_pos(l, 32, 380 + i * 28);
+    lv_obj_add_flag(l, LV_OBJ_FLAG_HIDDEN);
+    log_labels[i] = l;
+  }
+
+  tokens_label = lv_label_create(layer);
+  lv_label_set_text(tokens_label, "");
+  lv_obj_set_style_text_font(tokens_label, &jb_mono_11, 0);
+  lv_obj_set_style_text_color(tokens_label, lv_color_hex(theme::TEXT_3), 0);
+  lv_obj_align(tokens_label, LV_ALIGN_BOTTOM_RIGHT, -32, -8);
+  lv_obj_add_flag(tokens_label, LV_OBJ_FLAG_HIDDEN);
+}
+
+static bool is_strip_visible_state(DeviceState s) {
+  return s == ST_IDLE || s == ST_BUSY || s == ST_SLEEP;
+}
+
+// Reconcile strip visibility with current state. Each label is shown only
+// when (a) we're in a strip-allowed state AND (b) the label has content.
+static void apply_strip_visibility(void) {
+  bool show_all = is_strip_visible_state(current_state);
+  for (int i = 0; i < VISIBLE_LOG_ROWS; i++) {
+    if (!log_labels[i]) continue;
+    bool has_text = lv_label_get_text(log_labels[i])[0] != '\0';
+    if (show_all && has_text) {
+      lv_obj_clear_flag(log_labels[i], LV_OBJ_FLAG_HIDDEN);
+    } else {
+      lv_obj_add_flag(log_labels[i], LV_OBJ_FLAG_HIDDEN);
+    }
+  }
+  if (tokens_label) {
+    bool has_text = lv_label_get_text(tokens_label)[0] != '\0';
+    if (show_all && has_text) {
+      lv_obj_clear_flag(tokens_label, LV_OBJ_FLAG_HIDDEN);
+    } else {
+      lv_obj_add_flag(tokens_label, LV_OBJ_FLAG_HIDDEN);
+    }
+  }
+}
+
+static void handle_set_activity_log(JsonDocument &doc, long seq) {
+  JsonVariant entries_var = doc["entries"];
+  if (!entries_var.is<JsonArray>()) {
+    send_ack("set_activity_log", false, "missing_field", seq);
+    return;
+  }
+  JsonArray entries = entries_var.as<JsonArray>();
+  for (int i = 0; i < VISIBLE_LOG_ROWS; i++) {
+    if (!log_labels[i]) continue;
+    if ((int)entries.size() > i) {
+      const char *s = entries[i].as<const char *>();
+      if (!s) s = "";
+      // Defensive truncation — Mac is supposed to truncate at 80 bytes
+      // already, but this prevents runaway sizes from bad input.
+      size_t n = strlen(s);
+      if (n > 80) n = 80;
+      char buf[81];
+      memcpy(buf, s, n);
+      buf[n] = '\0';
+      lv_label_set_text(log_labels[i], buf);
+    } else {
+      lv_label_set_text(log_labels[i], "");
+    }
+  }
+  apply_strip_visibility();
+  send_ack("set_activity_log", true, nullptr, seq);
+}
+
+static void handle_set_tokens(JsonDocument &doc, long seq) {
+  JsonVariant today_var = doc["today"];
+  if (today_var.isNull()) {
+    send_ack("set_tokens", false, "missing_field", seq);
+    return;
+  }
+  // Accept any numeric type; clamp negatives to 0.
+  long today_signed = today_var.as<long>();
+  if (today_signed < 0) today_signed = 0;
+  uint32_t today = (uint32_t)today_signed;
+
+  if (tokens_label) {
+    char buf[64];
+    if (today >= 1000000) {
+      snprintf(buf, sizeof(buf), "today total: %.1fM tokens", today / 1000000.0);
+    } else if (today >= 10000) {
+      snprintf(buf, sizeof(buf), "today total: %uK tokens", today / 1000);
+    } else if (today >= 1000) {
+      snprintf(buf, sizeof(buf), "today total: %.1fK tokens", today / 1000.0);
+    } else {
+      snprintf(buf, sizeof(buf), "today total: %u tokens", today);
+    }
+    lv_label_set_text(tokens_label, buf);
+  }
+  apply_strip_visibility();
+  send_ack("set_tokens", true, nullptr, seq);
 }
 
 // Brief opacity flash across all visible pips when entering attention.
@@ -802,6 +1006,32 @@ static void handle_set_session_pips(JsonDocument &doc, long seq) {
 
   bool any_attention_now = false;
 
+  // Count running / waiting across ALL pips (not just visible drawn).
+  int n_running = 0, n_waiting = 0;
+  for (JsonVariant v : pips) {
+    JsonObject p = v.as<JsonObject>();
+    const char *st = p["state"];
+    if (!st) continue;
+    if (strcmp(st, "busy") == 0) n_running++;
+    else if (strcmp(st, "attention") == 0) n_waiting++;
+  }
+
+  // Update idle stats labels (auto-hidden when state != idle).
+  if (idle_sessions_label) {
+    char buf[32];
+    snprintf(buf, sizeof(buf), "%d session%s", total, total == 1 ? "" : "s");
+    lv_label_set_text(idle_sessions_label, buf);
+  }
+  if (idle_runwait_label) {
+    char buf[64];
+    if (total == 0) {
+      lv_label_set_text(idle_runwait_label, "");
+    } else {
+      snprintf(buf, sizeof(buf), "%d running  ·  %d waiting", n_running, n_waiting);
+      lv_label_set_text(idle_runwait_label, buf);
+    }
+  }
+
   for (int i = 0; i < n_drawn; i++) {
     JsonObject pip = pips[i].as<JsonObject>();
     const char *state = pip["state"];
@@ -840,6 +1070,20 @@ static void handle_set_session_pips(JsonDocument &doc, long seq) {
     int cx = RIGHT_X - n_drawn * CELL_PITCH;
     lv_obj_set_pos(pip_overflow_label, cx - 14, CENTER_Y - 7);
     lv_obj_clear_flag(pip_overflow_label, LV_OBJ_FLAG_HIDDEN);
+  }
+
+  // "N sessions" sub-label below pip row — only when there's actually more
+  // than one session worth showing (single sessions don't need a count).
+  if (pip_count_label) {
+    if (total >= 2) {
+      char buf[16];
+      snprintf(buf, sizeof(buf), "%d sessions", total);
+      lv_label_set_text(pip_count_label, buf);
+      lv_obj_align(pip_count_label, LV_ALIGN_TOP_RIGHT, -28, 38);
+      lv_obj_clear_flag(pip_count_label, LV_OBJ_FLAG_HIDDEN);
+    } else {
+      lv_obj_add_flag(pip_count_label, LV_OBJ_FLAG_HIDDEN);
+    }
   }
 
   // Flash once if a new attention pip just appeared.
@@ -923,8 +1167,35 @@ static void start_failed_shake(void) {
   lv_anim_start(&a);
 }
 
-static void transition_to(DeviceState s) {
+// All callers of transition_to(s) should use transition_to(s, "reason")
+// instead. The wrapper below preserves callers we haven't migrated yet.
+static void transition_to(DeviceState s, const char *reason) {
   if (s < 0 || s >= ST_COUNT || !screens[s]) return;
+  send_evt_debug_trans((int)current_state, (int)s, reason ? reason : "?");
+
+  // Persona mode + diagnostic carousel: face_screen owns the display. Only
+  // update the buddy-side store (current_state, text, etc) so a future mode
+  // toggle can re-render the latest state. Do NOT swap screens.
+  if (display_mode_get() == DISPLAY_MODE_PERSONA || face_demo_diag_is_active()) {
+    if (current_state != s) {
+      g_subtitle[0] = '\0';
+      g_meta[0] = '\0';
+      if (busy_arc)        lv_bar_set_value(busy_arc, 0, LV_ANIM_OFF);
+      if (busy_pct_label)  lv_label_set_text(busy_pct_label, "");
+      demo_busy_progress = 0;
+      // Symmetric to the leaving-ATTN clear below: also clear when entering
+      // a non-ATTN state in persona mode (no visual side effect since not
+      // rendering, but keeps store consistent).
+      if (current_state == ST_ATTENTION && s != ST_ATTENTION) {
+        attn_prompt_received_ms = 0;
+        current_prompt_id[0] = '\0';
+      }
+    }
+    current_state = s;
+    state_entered_ms = millis();
+    apply_cached_text_to_state(s);  // populates labels even though screen hidden
+    return;
+  }
 
   // Auto-reset cross-state leakage (per Agent A sync).
   // When state changes, clear cached subtitle / meta and any per-state widgets
@@ -936,13 +1207,28 @@ static void transition_to(DeviceState s) {
     g_meta[0] = '\0';
     if (busy_arc)        lv_bar_set_value(busy_arc, 0, LV_ANIM_OFF);
     if (busy_pct_label)  lv_label_set_text(busy_pct_label, "");
-    // NOTE: do NOT clear current_prompt_id / attn_tool_label / attn_cmd_label /
-    // attn_desc_label here. Mac may send show_prompt BEFORE set_state attention
-    // (prepare first, surface second). Clearing on transition loses that data
-    // and the ALLOW/DENY click would either fire with empty id or render an
-    // empty attention screen. show_prompt is the single writer; new prompts
-    // overwrite the old. Stale-but-safe across non-attention transitions.
+    // Entering ATTN: do NOT clear current_prompt_id / attn_*_label here. Mac
+    // may send show_prompt BEFORE set_state attention (prepare first, surface
+    // second), so the data was just written and we'd erase it.
+    // Leaving ATTN: DO clear, so a stale prompt + the elapsed-time anchor
+    // can't carry into a future re-entry that lacks a fresh show_prompt.
+    // Fail-visible (empty prompt UI) is better than stale-but-confusing.
+    if (current_state == ST_ATTENTION && s != ST_ATTENTION) {
+      attn_prompt_received_ms = 0;
+      current_prompt_id[0] = '\0';
+      if (attn_wait_label) lv_label_set_text(attn_wait_label, "");
+      if (attn_tool_label) lv_label_set_text(attn_tool_label, "");
+      if (attn_cmd_label)  lv_label_set_text(attn_cmd_label, "");
+      if (attn_desc_label) lv_label_set_text(attn_desc_label, "");
+    }
     demo_busy_progress = 0;
+    // Activity log: clear on state change. Spec §3.8 says "device keeps until
+    // next command", but in real flow the user sees stale "doing X" entries
+    // after the task already finished — confusing. Mac sends fresh entries
+    // post-transition if relevant. Tokens are not cleared (daily counter).
+    for (int i = 0; i < VISIBLE_LOG_ROWS; i++) {
+      if (log_labels[i]) lv_label_set_text(log_labels[i], "");
+    }
   }
 
   current_state = s;
@@ -952,12 +1238,17 @@ static void transition_to(DeviceState s) {
   lv_screen_load_anim(screens[s], LV_SCR_LOAD_ANIM_FADE_IN, 300, 0, false);
   if (s == ST_CELEBRATE) start_celebrate_burst();
   if (s == ST_FAILED)    start_failed_shake();
+  apply_strip_visibility();
 }
 
 // Per Agent A sync + protocol §3.1: active states fall back to idle after 30s
 // of no Mac commands. Sleep stays sleep (intentional). Idle stays idle.
 // celebrate already auto-returns in 1.5s.
-static constexpr unsigned long MAC_OFFLINE_TIMEOUT_MS = 30000;
+// Bumped from protocol §3.1's 30s default — real Mac flows can have minute-long
+// silent stretches during long Claude Code thinking phases. 30s was too eager
+// and dropped active states even when Mac was still alive. Mac should still
+// ping every ~5s per protocol; this is just a more forgiving safety net.
+static constexpr unsigned long MAC_OFFLINE_TIMEOUT_MS = 90000;
 
 // Demo mode auto-cycle sequence — covers all 6 visual states for video / showcase.
 static const DeviceState DEMO_SEQUENCE[] = {
@@ -981,7 +1272,7 @@ static void demo_advance(void) {
     if (DEMO_SEQUENCE[i] == current_state) { idx = (i + 1) % DEMO_LEN; break; }
   }
   DeviceState target = DEMO_SEQUENCE[idx];
-  transition_to(target);
+  transition_to(target, "demo_advance");
 
   switch (target) {
     case ST_SLEEP:
@@ -1020,7 +1311,7 @@ static void demo_toggle(void) {
     current_state = ST_CELEBRATE;  // so demo_advance picks ST_SLEEP next
     demo_advance();
   } else {
-    transition_to(ST_IDLE);
+    transition_to(ST_IDLE, "demo_exit");
     demo_set_text("", "");
   }
 }
@@ -1046,11 +1337,45 @@ static void demo_tick_busy_progress(void) {
 static void poll_state_timers(void) {
   unsigned long now = millis();
 
+  // Tick the attention wait counter once per second while attention is active
+  // and a prompt has been delivered. >=10s flips text red.
+  if (current_state == ST_ATTENTION && attn_prompt_received_ms != 0
+      && attn_wait_label && current_prompt_id[0] != '\0') {
+    static unsigned long last_wait_render_ms = 0;
+    if (now - last_wait_render_ms >= 1000) {
+      last_wait_render_ms = now;
+      unsigned long secs = (now - attn_prompt_received_ms) / 1000;
+      char buf[12];
+      snprintf(buf, sizeof(buf), "%lus", secs);
+      lv_label_set_text(attn_wait_label, buf);
+      uint32_t color = (secs >= 10) ? theme::RED_C : theme::TEXT_3;
+      lv_obj_set_style_text_color(attn_wait_label, lv_color_hex(color), 0);
+    }
+  }
+
+  // ST_BOOT splash auto-exits after 500ms. Target depends on persisted mode:
+  //   persona → fade to face_screen, current_state set to IDLE for buddy store
+  //   buddy   → transition_to(ST_IDLE) (existing fade behavior)
+  if (current_state == ST_BOOT && now - state_entered_ms >= 500) {
+    if (display_mode_get() == DISPLAY_MODE_PERSONA) {
+      // Update buddy-side store to IDLE (so a future mode switch lands sensibly)
+      // and then fade-load the face screen. Direct apply, not transition_to,
+      // because transition_to short-circuits in persona mode.
+      current_state = ST_IDLE;
+      state_entered_ms = now;
+      apply_cached_text_to_state(ST_IDLE);
+      display_mode_apply(face_demo_get_screen(), screens[ST_IDLE], true);
+    } else {
+      transition_to(ST_IDLE, "boot_done_buddy");
+    }
+    return;
+  }
+
   // celebrate self-exit after 1.5s — applies even in demo mode (advance loop
   // will move on to sleep; the 1.5s celebrate window is the visual feature).
   if (current_state == ST_CELEBRATE && !demo_mode
       && now - state_entered_ms >= 1500) {
-    transition_to(ST_IDLE);
+    transition_to(ST_IDLE, "celebrate_auto_1500ms");
     return;
   }
 
@@ -1065,8 +1390,23 @@ static void poll_state_timers(void) {
   bool active = (current_state == ST_BUSY
               || current_state == ST_ATTENTION
               || current_state == ST_FAILED);
+
+  // Diagnostic: while in active state, sample ms_since_last_cmd every 15s so
+  // we can tell if Mac heartbeat ping is keeping last_cmd_ms fresh (which
+  // would suppress the offline fallback below).
+  static unsigned long last_offline_diag_ms = 0;
+  if (active && last_cmd_ms != 0 && now - last_offline_diag_ms >= 15000) {
+    char buf[80];
+    snprintf(buf, sizeof(buf), "state=%s ms_since_cmd=%lu serial=%d",
+             state_name(current_state), now - last_cmd_ms, (int)((bool)Serial));
+    send_evt_debug("offline_check", buf);
+    last_offline_diag_ms = now;
+  }
+
   if (active && last_cmd_ms != 0 && now - last_cmd_ms > MAC_OFFLINE_TIMEOUT_MS) {
-    transition_to(ST_IDLE);
+    char detail[48];
+    snprintf(detail, sizeof(detail), "no_cmd_for_%lums", now - last_cmd_ms);
+    transition_to(ST_IDLE, detail);
   }
 }
 
@@ -1136,7 +1476,7 @@ static void handle_set_state(JsonDocument &doc, long seq) {
     send_ack("set_state", false, "unknown_state", seq);
     return;
   }
-  transition_to(target);
+  transition_to(target, "mac_set_state");
   send_ack("set_state", true, nullptr, seq);
 }
 
@@ -1178,6 +1518,13 @@ static void handle_show_prompt(JsonDocument &doc, long seq) {
   if (attn_tool_label) lv_label_set_text(attn_tool_label, tool);
   if (attn_cmd_label)  lv_label_set_text(attn_cmd_label, command);
 
+  // Reset the wait timer on every new prompt — first second shows immediately.
+  attn_prompt_received_ms = millis();
+  if (attn_wait_label) {
+    lv_label_set_text(attn_wait_label, "0s");
+    lv_obj_set_style_text_color(attn_wait_label, lv_color_hex(theme::TEXT_3), 0);
+  }
+
   // Optional desc — session context (e.g. originating prompt).
   // Truncate at 80 bytes to keep the layout stable.
   if (attn_desc_label) {
@@ -1214,12 +1561,98 @@ static void handle_set_brightness(JsonDocument &doc, long seq) {
   send_ack("set_brightness", true, nullptr, seq);
 }
 
+// ---- v0.5.0 persona face commands -------------------------------------------------
+
+// "Pending face" represents what the face SHOULD look like right now per Mac.
+// In buddy mode we store but don't render; on switch back to persona we apply
+// it so the face reflects whatever Mac wanted while we were in buddy.
+static xq_emotion_t g_pending_face = XQ_NEUTRAL;
+static bool g_pending_face_dirty = false;
+
+static void persona_apply_pending(void) {
+    if (!g_pending_face_dirty) return;
+    xq_face_t* f = face_demo_get_face();
+    if (f) xq_face_set_emotion_ex(f, g_pending_face, 300);
+    g_pending_face_dirty = false;
+}
+
+static void handle_set_face(JsonDocument &doc, long seq) {
+  const char *name = doc["face"];
+  if (!name) {
+    send_ack("set_face", false, "missing_field", seq);
+    return;
+  }
+  xq_emotion_t emo;
+  if (!xq_face_from_name(name, &emo)) {
+    send_ack("set_face", false, "unknown_face", seq);
+    return;
+  }
+  // Spec §3.10: arc in progress → ignore set_face, ack ok=true with detail.
+  xq_face_t* f = face_demo_get_face();
+  if (f && xq_arc_is_running(f)
+      && display_mode_get() == DISPLAY_MODE_PERSONA
+      && !face_demo_diag_is_active()) {
+    JsonDocument resp;
+    resp["ack"] = "set_face";
+    resp["ok"] = true;
+    resp["detail"] = "arc_in_progress";
+    if (seq >= 0) resp["seq"] = seq;
+    serializeJson(resp, Serial);
+    Serial.write('\n');
+    Serial.flush();
+    return;
+  }
+  // Always update store. Render only if persona mode + not in diagnostic.
+  g_pending_face = emo;
+  g_pending_face_dirty = true;
+  if (display_mode_get() == DISPLAY_MODE_PERSONA && !face_demo_diag_is_active() && f) {
+    xq_face_set_emotion_ex(f, emo, 300);
+    g_pending_face_dirty = false;  // applied; no need to re-apply on next mode switch
+  }
+  send_ack("set_face", true, nullptr, seq);
+}
+
+static void handle_play_arc(JsonDocument &doc, long seq) {
+  const char *name = doc["arc"];
+  if (!name) {
+    send_ack("play_arc", false, "missing_field", seq);
+    return;
+  }
+  xq_arc_t arc;
+  if (!xq_arc_from_name(name, &arc)) {
+    send_ack("play_arc", false, "unknown_arc", seq);
+    return;
+  }
+  // Track the arc's final emotion as the pending face state (so a future
+  // mode switch back to persona shows the post-arc face, not stale).
+  const xq_arc_def_t* def = &XQ_ARCS[arc];
+  if (def->step_count > 0) {
+    g_pending_face = def->steps[def->step_count - 1].emotion;
+    g_pending_face_dirty = true;
+  }
+  xq_face_t* f = face_demo_get_face();
+  if (display_mode_get() == DISPLAY_MODE_PERSONA && !face_demo_diag_is_active() && f) {
+    xq_play_arc(f, arc);  // interrupts any in-flight arc per spec
+    g_pending_face_dirty = false;
+  }
+  send_ack("play_arc", true, nullptr, seq);
+}
+
 static void handle_command(JsonDocument &doc) {
   const char *cmd = doc["cmd"];
   long seq = doc["seq"] | -1L;
   if (!cmd) {
     send_ack("", false, "missing_field", seq);
     return;
+  }
+  // Trace state-affecting commands (skip ping — too noisy for heartbeat).
+  if (strcmp(cmd, "ping") != 0) {
+    if (strcmp(cmd, "set_state") == 0) {
+      const char *st = doc["state"] | "?";
+      send_evt_debug("rx_set_state", st);
+    } else {
+      send_evt_debug("rx_cmd", cmd);
+    }
   }
   // Mac always wins: any command exits demo mode (Mac is now driving).
   if (demo_mode) demo_mode = false;
@@ -1230,6 +1663,10 @@ static void handle_command(JsonDocument &doc) {
   else if (strcmp(cmd, "show_prompt") == 0)       handle_show_prompt(doc, seq);
   else if (strcmp(cmd, "set_brightness") == 0)    handle_set_brightness(doc, seq);
   else if (strcmp(cmd, "set_session_pips") == 0)  handle_set_session_pips(doc, seq);
+  else if (strcmp(cmd, "set_activity_log") == 0)  handle_set_activity_log(doc, seq);
+  else if (strcmp(cmd, "set_tokens") == 0)        handle_set_tokens(doc, seq);
+  else if (strcmp(cmd, "set_face") == 0)          handle_set_face(doc, seq);
+  else if (strcmp(cmd, "play_arc") == 0)          handle_play_arc(doc, seq);
   else                                            send_ack(cmd, false, "unknown_cmd", seq);
 }
 
@@ -1296,20 +1733,55 @@ static void poll_serial(void) {
   }
 }
 
-// Emit evt:tap for non-button releases.
-// Buttons set touch_consumed_by_button via their click handlers; otherwise we treat
-// the release as a generic tap.
-// Also detects the demo-mode gesture: a >2s long-press starting in the top-left
-// 60×60 corner toggles device-driven state cycling (no Mac required).
+// On press release, decide what kind of touch interaction happened:
+// - long press ≥ 800ms in any zone → emit evt:long_press; if zone == bottom_left,
+//   also toggle display_mode (persona ↔ buddy, NVS-persisted).
+// - top-right 2s long press → toggle face_demo diagnostic carousel
+// - top-left 2s long press → legacy state-cycle demo (kept for offline QA)
+// - inside diag → advance carousel
+// - else (and not a button press) → emit evt:tap
+static constexpr unsigned long LONG_PRESS_MS = 800;
+
 static void poll_tap_events(void) {
   if (!tap_pending) return;
 
-  bool is_demo_gesture = (last_press_duration_ms >= DEMO_LONG_PRESS_MS)
-                      && (press_x >= 0 && press_x < DEMO_CORNER_SIZE)
-                      && (press_y >= 0 && press_y < DEMO_CORNER_SIZE);
-  if (is_demo_gesture) {
+  bool is_long_press = (last_press_duration_ms >= LONG_PRESS_MS);
+  const char* zone = display_mode_classify_zone(press_x, press_y);
+
+  // Diagnostic carousel: top-right 60×60, 2s — kept as offline QA tool.
+  bool is_diag_gesture = face_demo_is_diag_gesture(press_x, press_y, last_press_duration_ms);
+  // Legacy state-cycle demo: top-left 60×60, 2s.
+  bool is_state_demo_gesture = (last_press_duration_ms >= DEMO_LONG_PRESS_MS)
+                            && (press_x >= 0 && press_x < DEMO_CORNER_SIZE)
+                            && (press_y >= 0 && press_y < DEMO_CORNER_SIZE);
+
+  if (is_long_press && !touch_consumed_by_button) {
+    send_evt_long_press(zone, last_press_duration_ms);
+  }
+
+  if (is_diag_gesture) {
+    if (face_demo_diag_is_active()) {
+      face_demo_diag_exit();
+    } else if (display_mode_get() == DISPLAY_MODE_PERSONA) {
+      // Diagnostic only meaningful in persona mode (face_screen visible).
+      if (demo_mode) demo_toggle();
+      face_demo_diag_enter();
+    }
+  } else if (face_demo_diag_is_active()) {
+    // Tap inside diagnostic advances carousel/arc one step.
+    face_demo_diag_skip();
+  } else if (is_long_press && strcmp(zone, "bottom_left") == 0) {
+    // The mode-toggle gesture per protocol §4.5/4.6.
+    display_mode_toggle(face_demo_get_screen(), screens[current_state],
+                        "long_press_bottom_left");
+    if (display_mode_get() == DISPLAY_MODE_PERSONA) {
+      persona_apply_pending();
+    }
+  } else if (is_state_demo_gesture) {
     demo_toggle();
-  } else if (!touch_consumed_by_button) {
+  } else if (!touch_consumed_by_button && !is_long_press) {
+    // Plain tap — only if not a long press (long presses get evt:long_press
+    // instead, per spec §4.5).
     send_evt_tap(tap_x, tap_y);
   }
   tap_pending = false;
@@ -1319,6 +1791,12 @@ static void poll_tap_events(void) {
 // ---- setup / loop ------------------------------------------------------------------
 
 void setup() {
+  // Default USB CDC RX ring buffer is 256 bytes — too small for Mac bursts
+  // that pack set_state + show_prompt + set_session_pips + 2× set_text in one
+  // flush (~500 bytes). Overflow drops everything after byte 256, leaving the
+  // device stuck in whatever state was last fully parsed. 4 KB absorbs ~8×
+  // the worst observed burst with margin.
+  Serial.setRxBufferSize(4096);
   Serial.begin(115200);
   delay(100);
 
@@ -1373,19 +1851,29 @@ void setup() {
 
   build_all_screens();
   build_pip_layer();
+  build_bottom_strip();
+  face_demo_init();          // pre-builds face_screen + xq_face for persona mode
+  display_mode_init();       // load NVS mode (default persona) + build flash overlay
   // Persistent looping animations — fire once, run forever (LVGL keeps them
   // alive even when their target screen is hidden).
   start_attention_breathing();
   start_dot_breathing(ST_IDLE);
   start_dot_breathing(ST_BUSY);
-  transition_to(ST_BOOT);
+  // Show ST_BOOT splash for 500ms, then poll_state_timers transitions out
+  // based on display_mode (see ST_BOOT auto-transition there).
+  transition_to(ST_BOOT, "setup");
 }
 
 void loop() {
   poll_host_attach();
   poll_serial();
   lv_task_handler();
+  // Visual feedback at 800ms threshold during long-press in bottom-left zone.
+  // Active poll, runs every loop iteration (cheap).
+  display_mode_poll_press_feedback(was_pressed, last_touch_x, last_touch_y,
+                                   was_pressed ? (millis() - press_started_ms) : 0);
   poll_tap_events();
+  face_demo_diag_tick();
   poll_state_timers();
 
 #ifdef DIRECT_RENDER_MODE
