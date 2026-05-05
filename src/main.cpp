@@ -834,8 +834,6 @@ static void build_pip_layer(void) {
   lv_obj_set_style_text_color(pip_overflow_label, lv_color_hex(theme::TEXT_2), 0);
   lv_obj_add_flag(pip_overflow_label, LV_OBJ_FLAG_HIDDEN);
 
-  // "N sessions" count label below the pip row, right-aligned to same edge.
-  // Only shown when N >= 2 (single session implied by no pip).
   pip_count_label = lv_label_create(layer);
   lv_label_set_text(pip_count_label, "");
   lv_obj_set_style_text_font(pip_count_label, &jb_mono_11, 0);
@@ -886,19 +884,13 @@ static void apply_strip_visibility(void) {
   for (int i = 0; i < VISIBLE_LOG_ROWS; i++) {
     if (!log_labels[i]) continue;
     bool has_text = lv_label_get_text(log_labels[i])[0] != '\0';
-    if (show_all && has_text) {
-      lv_obj_clear_flag(log_labels[i], LV_OBJ_FLAG_HIDDEN);
-    } else {
-      lv_obj_add_flag(log_labels[i], LV_OBJ_FLAG_HIDDEN);
-    }
+    if (show_all && has_text) lv_obj_clear_flag(log_labels[i], LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(log_labels[i], LV_OBJ_FLAG_HIDDEN);
   }
   if (tokens_label) {
     bool has_text = lv_label_get_text(tokens_label)[0] != '\0';
-    if (show_all && has_text) {
-      lv_obj_clear_flag(tokens_label, LV_OBJ_FLAG_HIDDEN);
-    } else {
-      lv_obj_add_flag(tokens_label, LV_OBJ_FLAG_HIDDEN);
-    }
+    if (show_all && has_text) lv_obj_clear_flag(tokens_label, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(tokens_label, LV_OBJ_FLAG_HIDDEN);
   }
 }
 
@@ -1072,8 +1064,6 @@ static void handle_set_session_pips(JsonDocument &doc, long seq) {
     lv_obj_clear_flag(pip_overflow_label, LV_OBJ_FLAG_HIDDEN);
   }
 
-  // "N sessions" sub-label below pip row — only when there's actually more
-  // than one session worth showing (single sessions don't need a count).
   if (pip_count_label) {
     if (total >= 2) {
       char buf[16];
@@ -1390,18 +1380,6 @@ static void poll_state_timers(void) {
   bool active = (current_state == ST_BUSY
               || current_state == ST_ATTENTION
               || current_state == ST_FAILED);
-
-  // Diagnostic: while in active state, sample ms_since_last_cmd every 15s so
-  // we can tell if Mac heartbeat ping is keeping last_cmd_ms fresh (which
-  // would suppress the offline fallback below).
-  static unsigned long last_offline_diag_ms = 0;
-  if (active && last_cmd_ms != 0 && now - last_offline_diag_ms >= 15000) {
-    char buf[80];
-    snprintf(buf, sizeof(buf), "state=%s ms_since_cmd=%lu serial=%d",
-             state_name(current_state), now - last_cmd_ms, (int)((bool)Serial));
-    send_evt_debug("offline_check", buf);
-    last_offline_diag_ms = now;
-  }
 
   if (active && last_cmd_ms != 0 && now - last_cmd_ms > MAC_OFFLINE_TIMEOUT_MS) {
     char detail[48];
@@ -1852,15 +1830,11 @@ void setup() {
   build_all_screens();
   build_pip_layer();
   build_bottom_strip();
-  face_demo_init();          // pre-builds face_screen + xq_face for persona mode
-  display_mode_init();       // load NVS mode (default persona) + build flash overlay
-  // Persistent looping animations — fire once, run forever (LVGL keeps them
-  // alive even when their target screen is hidden).
+  face_demo_init();
+  display_mode_init();
   start_attention_breathing();
   start_dot_breathing(ST_IDLE);
   start_dot_breathing(ST_BUSY);
-  // Show ST_BOOT splash for 500ms, then poll_state_timers transitions out
-  // based on display_mode (see ST_BOOT auto-transition there).
   transition_to(ST_BOOT, "setup");
 }
 

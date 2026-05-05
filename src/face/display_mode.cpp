@@ -126,25 +126,20 @@ void display_mode_poll_press_feedback(bool pressing, int16_t x, int16_t y,
     unsigned long now = millis();
 
     if (!pressing) {
-        // Press ended — clear state for next press.
         s_flash_triggered_this_press = false;
-        if (s_flash_overlay) {
-            lv_obj_add_flag(s_flash_overlay, LV_OBJ_FLAG_HIDDEN);
-        }
+        if (s_flash_overlay) lv_obj_add_flag(s_flash_overlay, LV_OBJ_FLAG_HIDDEN);
         return;
     }
 
-    // Crossed 800ms threshold inside the toggle zone — flash once per press.
     if (!s_flash_triggered_this_press
         && press_duration_ms >= LONG_PRESS_MS
         && display_mode_is_toggle_zone(x, y)
         && s_flash_overlay) {
-        lv_obj_remove_flag(s_flash_overlay, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_clear_flag(s_flash_overlay, LV_OBJ_FLAG_HIDDEN);
         s_flash_show_until_ms = now + FLASH_HOLD_MS;
         s_flash_triggered_this_press = true;
     }
 
-    // Auto-hide flash after FLASH_HOLD_MS even if still pressing.
     if (s_flash_triggered_this_press
         && s_flash_overlay
         && (long)(now - s_flash_show_until_ms) >= 0) {
